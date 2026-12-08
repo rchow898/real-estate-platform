@@ -1,4 +1,5 @@
 // server/src/index.ts
+import { syncQueue } from './ingestion/syncWorker';
 import express, { Request, Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -24,7 +25,7 @@ app.use(
       }
     },
     methods: ['GET', 'POST'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-admin-api-key'],
   })
 );
 
@@ -139,6 +140,23 @@ app.get('/api/sponsors', async (_req: Request, res: Response) => {
     });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// Admin route to manually enqueue an MLS sync job
+app.post('/api/admin/trigger-sync', strictActionLimiter, async (req: Request, res: Response) => {
+  const apiKey = req.header('x-admin-api-key');
+  if (!process.env.ADMIN_API_KEY || apiKey !== process.env.ADMIN_API_KEY) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+
+  try {
+    const job = await syncQueue.add('manual-mls-sync', {
+      triggeredAt: new Date().toISOString(),
+    });
+    return res.status(202).json({ message: 'MLS sync job queued', jobId: job.id });
+  } catch (err) {
+    return res.status(500).json({ error: (err as Error).message });
   }
 });
 
